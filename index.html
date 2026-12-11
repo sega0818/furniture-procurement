@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>공공조달 사무용가구 발주 순위 분석기</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 전체 화면 파일 드롭 오버레이 -->
+  <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
+    <div class="drop-overlay-box">
+      <div class="drop-icon" aria-hidden="true">📂</div>
+      <h2>공공조달 파일을 여기에 놓으세요</h2>
+      <p>CSV, TSV, JSON 파일을 클라이언트 PC 내부에서 즉시 분석합니다.</p>
+    </div>
+  </div>
+
+  <!-- 상단 헤더 -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand-area">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="3" y="6" width="26" height="5" rx="1.5" fill="currentColor" opacity="0.95" />
+            <rect x="6" y="11" width="3" height="15" rx="1" fill="currentColor" opacity="0.85" />
+            <rect x="23" y="11" width="3" height="15" rx="1" fill="currentColor" opacity="0.85" />
+            <rect x="11" y="15" width="10" height="3" rx="1" fill="#38bdf8" />
+            <rect x="11" y="20" width="10" height="3" rx="1" fill="#38bdf8" opacity="0.7" />
+          </svg>
+        </div>
+        <div>
+          <div class="title-row">
+            <h1>공공조달 사무용가구 발주 순위 분석기</h1>
+            <span class="local-badge" title="모든 파싱·분류·순위·그래프 연산이 브라우저 내부에서만 실행됩니다.">
+              ● 로컬 PC 전용 연산
+            </span>
+          </div>
+          <p class="subtitle">책상 · 의자 · 탁자 · 캐비닛 · 책장 · 수강용탁자 발주정보 최신 순위 및 시각화</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="source-pill" id="dataSourceBadge">
+          <span class="dot"></span>
+          <span id="dataSourceText">내장 샘플 데이터 (36건)</span>
+        </div>
+        <button type="button" class="btn btn-primary" id="openImportBtn">
+          CSV / JSON 불러오기
+        </button>
+        <button type="button" class="btn btn-secondary" id="openApiBtn">
+          나라장터 API 연동
+        </button>
+        <button type="button" class="btn btn-ghost" id="downloadSampleBtn" title="편집·테스트용 샘플 CSV 다운로드">
+          샘플 CSV
+        </button>
+        <button type="button" class="btn btn-ghost" id="exportCsvBtn" title="현재 필터·순위 결과를 엑셀용 CSV로 저장">
+          결과 내보내기
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- 필터 및 순위 설정 패널 -->
+    <section class="panel controls-panel" aria-label="필터 및 순위 조건">
+      <div class="controls-top">
+        <div class="search-box">
+          <label for="searchInput" class="sr-only">검색어</label>
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="발주건명, 품명, 수요기관, 규격, 지역 검색..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="control-group">
+          <label for="rankModeSelect">최신 순위 기준</label>
+          <select id="rankModeSelect">
+            <option value="latest">최신 발주순 (일자 우선 + 금액순)</option>
+            <option value="composite">최신·규모 종합순위 (최신성 60% + 금액 40%)</option>
+            <option value="amount">발주금액 순위 (고액순 + 최신순)</option>
+            <option value="quantity">발주수량 순위 (대량순 + 최신순)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="periodSelect">조회 기간</label>
+          <select id="periodSelect">
+            <option value="all">전체 기간</option>
+            <option value="7">최근 7일</option>
+            <option value="30">최근 30일</option>
+            <option value="90">최근 90일</option>
+            <option value="custom">직접 선택</option>
+          </select>
+        </div>
+
+        <div class="control-group custom-dates hidden" id="customDatesGroup">
+          <label for="startDateInput">기간 지정</label>
+          <div class="date-range-inputs">
+            <input type="date" id="startDateInput" aria-label="시작일" />
+            <span>~</span>
+            <input type="date" id="endDateInput" aria-label="종료일" />
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="regionSelect">지역</label>
+          <select id="regionSelect">
+            <option value="all">전체 지역</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="statusSelect">진행상태</label>
+          <select id="statusSelect">
+            <option value="all">전체 상태</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="controls-bottom">
+        <div class="category-chips" id="categoryChips" role="group" aria-label="사무용가구 품목 필터">
+          <!-- JS에서 동적 생성 -->
+        </div>
+
+        <div class="right-toggles">
+          <label class="toggle-label" title="일반 조달 데이터를 업로드했을 때 사무용가구 관련 품목만 걸러냅니다.">
+            <input type="checkbox" id="furnitureOnlyToggle" checked />
+            <span>사무용가구만 보기</span>
+          </label>
+          <button type="button" class="btn btn-text" id="resetFiltersBtn">필터 초기화</button>
+          <button type="button" class="btn btn-text hidden" id="restoreSampleBtn">샘플 데이터 복원</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 핵심 요약 KPI 카드 -->
+    <section class="kpi-grid" aria-label="발주 현황 요약">
+      <article class="kpi-card">
+        <div class="kpi-label">조회된 발주 건수</div>
+        <div class="kpi-value" id="kpiTotalCount">-</div>
+        <div class="kpi-sub" id="kpiTotalCountSub">-</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">총 발주 금액</div>
+        <div class="kpi-value" id="kpiTotalAmount">-</div>
+        <div class="kpi-sub" id="kpiAvgAmount">-</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">최다 발주 가구 품목</div>
+        <div class="kpi-value" id="kpiTopCategory">-</div>
+        <div class="kpi-sub" id="kpiTopCategorySub">-</div>
+      </article>
+      <article class="kpi-card highlight-card">
+        <div class="kpi-label">현재 1위 발주건</div>
+        <div class="kpi-value kpi-value-sm" id="kpiTopOrderTitle">-</div>
+        <div class="kpi-sub" id="kpiTopOrderSub">-</div>
+      </article>
+    </section>
+
+    <!-- 그래프 시각화 영역 -->
+    <section class="charts-grid" aria-label="발주 순위 및 현황 그래프">
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>최신 발주 순위 TOP 10</h2>
+            <p class="panel-desc" id="topRankChartDesc">선택한 순위 기준 상위 10개 발주건 (막대 클릭 시 상세 확인)</p>
+          </div>
+          <div class="segmented" id="topRankMetricToggle" role="group" aria-label="그래프 표시 기준">
+            <button type="button" class="seg-btn active" data-metric="amount">금액(원)</button>
+            <button type="button" class="seg-btn" data-metric="score">순위점수</button>
+          </div>
+        </div>
+        <div class="chart-body" id="topRankChart"></div>
+      </article>
+
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>가구 품목별 발주 비중</h2>
+            <p class="panel-desc">품목 클릭 시 해당 가구만 즉시 필터링</p>
+          </div>
+          <div class="segmented" id="categoryMetricToggle" role="group" aria-label="품목 비중 기준">
+            <button type="button" class="seg-btn active" data-metric="amount">금액 비중</button>
+            <button type="button" class="seg-btn" data-metric="count">건수 비중</button>
+          </div>
+        </div>
+        <div class="chart-body chart-donut-layout" id="categoryChart"></div>
+      </article>
+
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>월별 최신 발주 추이</h2>
+            <p class="panel-desc">발주금액(막대)과 발주건수(선) 시계열 변화</p>
+          </div>
+        </div>
+        <div class="chart-body" id="timelineChart"></div>
+      </article>
+
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>수요기관별 발주 TOP 8</h2>
+            <p class="panel-desc">기관 클릭 시 해당 기관 발주건으로 필터링</p>
+          </div>
+        </div>
+        <div class="chart-body" id="agencyChart"></div>
+      </article>
+    </section>
+
+    <!-- 상세 순위 목록 영역 -->
+    <section class="panel table-panel" aria-label="발주 순위 상세 목록">
+      <div class="table-header-bar">
+        <div class="view-tabs" id="viewTabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="orders" role="tab" aria-selected="true">
+            발주건별 최신 순위
+          </button>
+          <button type="button" class="tab-btn" data-tab="categories" role="tab" aria-selected="false">
+            품목별 순위 요약
+          </button>
+          <button type="button" class="tab-btn" data-tab="agencies" role="tab" aria-selected="false">
+            수요기관별 순위 요약
+          </button>
+        </div>
+
+        <div class="table-meta-controls">
+          <span class="result-count" id="tableCountInfo">총 0건</span>
+          <label for="pageSizeSelect" class="sr-only">표시 개수</label>
+          <select id="pageSizeSelect">
+            <option value="20">20건씩 보기</option>
+            <option value="50">50건씩 보기</option>
+            <option value="100">100건씩 보기</option>
+            <option value="all">전체 보기</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-scroll" id="tableContainer">
+        <!-- JS에서 렌더링 -->
+      </div>
+
+      <div class="pagination-bar" id="paginationBar"></div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <span>공공조달 사무용가구 발주 순위 분석기 · 순수 HTML/CSS/JS · 서버 없이 브라우저 내부 연산</span>
+      <span>* 내장 데이터는 데모용이며, 나라장터(g2b.go.kr) / 공공데이터포털 CSV·JSON 파일을 끌어다 놓아 바로 분석할 수 있습니다.</span>
+    </div>
+  </footer>
+
+  <!-- 차트 공용 호버 툴팁 -->
+  <div id="chartTooltip" class="chart-tooltip hidden" role="tooltip"></div>
+
+  <!-- 상세 정보 모달 -->
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div class="modal-backdrop" data-close="detailModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="detailModalTitle">발주 상세 정보</h3>
+        <button type="button" class="modal-close" data-close="detailModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="detailModal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 파일 불러오기 모달 -->
+  <div id="importModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-backdrop" data-close="importModal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="importModalTitle">공공조달 데이터 불러오기 (PC 내부 처리)</h3>
+        <button type="button" class="modal-close" data-close="importModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="import-notice">
+          선택한 파일이나 붙여넣은 데이터는 외부 서버로 전송되지 않으며, <strong>현재 PC의 브라우저 메모리 내부</strong>에서만 파싱·분류·순위 계산됩니다.
+        </div>
+
+        <div class="import-options-row">
+          <div class="control-group">
+            <label for="encodingSelect">CSV 문자 인코딩</label>
+            <select id="encodingSelect">
+              <option value="auto">자동 감지 (UTF-8 / EUC-KR 권장)</option>
+              <option value="utf-8">UTF-8</option>
+              <option value="euc-kr">EUC-KR / CP949 (한국 공공기관 CSV 기본)</option>
+            </select>
+          </div>
+          <label class="toggle-label">
+            <input type="checkbox" id="appendModeCheckbox" />
+            <span>기존 데이터에 추가 (해제 시 새 데이터로 교체)</span>
+          </label>
+        </div>
+
+        <div class="file-drop-zone" id="modalDropZone">
+          <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.json" class="sr-only" />
+          <p class="drop-zone-title">CSV, TSV 또는 JSON 파일을 선택하거나 여기로 끌어다 놓으세요</p>
+          <p class="drop-zone-sub">나라장터 발주계획·입찰공고·계약현황 내보내기 파일의 한글 컬럼명을 자동 인식합니다.</p>
+          <button type="button" class="btn btn-primary" id="browseFileBtn">파일 선택하기</button>
+        </div>
+
+        <div class="paste-section">
+          <label for="pasteTextarea">또는 엑셀/표 데이터 직접 붙여넣기 (CSV / 탭 구분 텍스트)</label>
+          <textarea
+            id="pasteTextarea"
+            rows="5"
+            placeholder="발주건명&#9;품명&#9;수요기관&#9;발주일자&#9;발주금액&#9;수량&#10;청사 사무용 책상 구매&#9;사무용책상&#9;서울특별시&#9;2026-12-10&#9;85000000&#9;100"
+          ></textarea>
+          <div class="paste-actions">
+            <button type="button" class="btn btn-secondary" id="parsePasteBtn">붙여넣은 텍스트 분석 적용</button>
+          </div>
+        </div>
+
+        <div id="importFeedback" class="import-feedback hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="importModal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 나라장터 OpenAPI 연동 모달 -->
+  <div id="apiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+    <div class="modal-backdrop" data-close="apiModal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="apiModalTitle">공공데이터포털(나라장터) OpenAPI 직접 조회</h3>
+        <button type="button" class="modal-close" data-close="apiModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="import-notice warning-notice">
+          <strong>브라우저 직접 호출 안내:</strong> <code>index.html</code>을 로컬 파일(<code>file://</code>)로 연 경우, 공공데이터포털 API 서버의 CORS 보안 정책에 따라 브라우저 직접 요청이 차단될 수 있습니다. 차단될 경우 나라장터/공공데이터포털에서 내려받은 <strong>CSV/JSON 파일 불러오기</strong>를 이용해 주세요.
+        </div>
+
+        <div class="api-form-grid">
+          <div class="control-group full-width">
+            <label for="apiServiceSelect">조회 서비스 (조달청 나라장터)</label>
+            <select id="apiServiceSelect">
+              <option value="orderPlan">발주계획현황서비스 (물품 발주계획)</option>
+              <option value="bidPublic">입찰공고정보서비스 (물품 입찰공고)</option>
+            </select>
+          </div>
+          <div class="control-group full-width">
+            <label for="apiKeyInput">공공데이터포털 일반 인증키 (Encoding 또는 Decoding 키)</label>
+            <input type="password" id="apiKeyInput" placeholder="발급받은 인증키를 입력하세요 (저장되지 않음)" />
+          </div>
+          <div class="control-group">
+            <label for="apiStartDate">조회 시작일</label>
+            <input type="date" id="apiStartDate" />
+          </div>
+          <div class="control-group">
+            <label for="apiEndDate">조회 종료일</label>
+            <input type="date" id="apiEndDate" />
+          </div>
+          <div class="control-group">
+            <label for="apiKeywordInput">필터 키워드 (선택)</label>
+            <input type="text" id="apiKeywordInput" value="책상,의자,탁자,캐비닛,책장,수강용탁자,가구" />
+          </div>
+          <div class="control-group">
+            <label for="apiRowsInput">요청 건수 (최대)</label>
+            <input type="number" id="apiRowsInput" value="200" min="10" max="999" />
+          </div>
+        </div>
+
+        <div id="apiFeedback" class="import-feedback hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="apiModal">닫기</button>
+        <button type="button" class="btn btn-primary" id="fetchApiBtn">API 조회 및 분석 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- file:// 호환을 위해 type="module" 대신 일반 script defer 사용 -->
+  <script defer src="data.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
